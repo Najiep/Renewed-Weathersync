@@ -25,6 +25,7 @@ client_scripts {
     'client/admin.lua',
     'compatibility/qb/client.lua',
     'compatibility/cd/client.lua',
+    'compatibility/vsync/client.lua',
 }
 
 server_scripts {
