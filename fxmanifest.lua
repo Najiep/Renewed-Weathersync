@@ -1,25 +1,43 @@
 fx_version 'cerulean'
 game 'gta5'
+
 lua54 'yes'
 use_fxv2_oal 'yes'
 
-name 'Renewed Weather Sync'
-author 'FjamZoo - Renewed Scripts'
-version '1.1.8'
+name 'Renewed WeatherSync'
+author 'Renewed Scripts, rebuilt by Dex Development'
+description 'Server-authoritative, event-driven weather and time synchronization'
+version '2.0.0'
 
-shared_scripts{
+dependency 'ox_lib'
+
+shared_scripts {
     '@ox_lib/init.lua',
 }
 
 client_scripts {
-    'client/*.lua',
-    'compatability/**/client.lua',
+    'bridge/client.lua',
+    'client/snow.lua',
+    'client/weather.lua',
+    'client/time.lua',
+    'client/blackout.lua',
+    'client/lifecycle.lua',
+    'client/admin.lua',
+    'compatibility/qb/client.lua',
+    'compatibility/cd/client.lua',
 }
 
 server_scripts {
-    'server/time.lua',
+    'server/queue.lua',
     'server/weather.lua',
-    'compatability/**/server.lua',
+    'server/time.lua',
+    'server/blackout.lua',
+    'server/buckets.lua',
+    'server/persistence.lua',
+    'server/commands.lua',
+    'server/main.lua',
+    'compatibility/qb/server.lua',
+    'compatibility/cd/server.lua',
 }
 
 provide 'qb-weathersync'
