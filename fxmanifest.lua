@@ -7,12 +7,19 @@ use_fxv2_oal 'yes'
 name 'Renewed WeatherSync'
 author 'Renewed Scripts, rebuilt by Dex Development'
 description 'Server-authoritative, event-driven weather and time synchronization'
-version '2.0.0'
+version '2.0.1'
 
 dependency 'ox_lib'
 
 shared_scripts {
     '@ox_lib/init.lua',
+}
+
+-- lib.load/require use LoadResourceFile on the client. These modules must be
+-- explicitly included in the resource pack or FiveM will report them missing.
+files {
+    'config/*.lua',
+    'shared/*.lua',
 }
 
 client_scripts {
