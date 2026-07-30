@@ -16,6 +16,7 @@ shared_scripts {
 }
 
 client_scripts {
+    'client/bootstrap.lua',
     'bridge/client.lua',
     'client/snow.lua',
     'client/weather.lua',
