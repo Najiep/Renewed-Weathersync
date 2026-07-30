@@ -1,123 +1,96 @@
-local serverWeather = GlobalState.weather
-local hadSnow = false
-local playerState = LocalPlayer.state
+local SharedConfig = lib.load('config.shared')
+local BucketConfig = lib.load('config.buckets')
+local Constants = require 'shared.constants'
 
-local function resetWeatherParticles()
-    if hadSnow then
-        SetForceVehicleTrails(false)
-        SetForcePedFootstepsTracks(false)
-        ReleaseNamedScriptAudioBank('ICE_FOOTSTEPS')
-        ReleaseNamedScriptAudioBank('SNOW_FOOTSTEPS')
-        ForceSnowPass(false)
-        WaterOverrideSetStrength(0.5)
-        RemoveNamedPtfxAsset('core_snow')
+DexWeatherSync = DexWeatherSync or {}
 
-        if IsIplActive('alamo_ice') then
-            RemoveIpl('alamo_ice')
-        end
+local Weather = {
+    globalState = GlobalState[Constants.state.weather],
+    bucketStates = GlobalState[Constants.state.bucketWeather] or {},
+    bucket = LocalPlayer.state[Constants.state.playerBucket] or 0,
+    lastSignature = nil,
+}
 
-        hadSnow = false
-    end
+local function signature(state)
+    if not state then return nil end
+
+    return table.concat({
+        tostring(state.id),
+        tostring(state.weather),
+        tostring(state.windSpeed),
+        tostring(state.windDirection),
+        tostring(state.rainLevel),
+        tostring(state.hasSnow),
+    }, ':')
 end
 
-local function setWeatherParticles()
-    if not hadSnow then
-        lib.requestNamedPtfxAsset('core_snow', 1000)
-        UseParticleFxAsset('core_snow')
+function Weather:GetEffectiveState()
+    if BucketConfig.enabled then
+        local bucketState = self.bucketStates and (self.bucketStates[self.bucket] or self.bucketStates[tostring(self.bucket)])
 
-        ForceSnowPass(true)
-        SetForceVehicleTrails(true)
-        SetForcePedFootstepsTracks(true)
-        RequestScriptAudioBank('ICE_FOOTSTEPS', false)
-        RequestScriptAudioBank('SNOW_FOOTSTEPS', false)
-        WaterOverrideSetStrength(0.9)
-
-        if GetResourceState('nve_iced_alamo') ~= 'missing' then
-            RequestIpl('alamo_ice')
+        if bucketState and bucketState.inheritGlobal == false and bucketState.weather then
+            return bucketState.weather
         end
-
-        hadSnow = true
     end
+
+    return self.globalState
 end
 
-local function setWeather(forceSwap)
-    SetRainLevel(-1.0)
+function Weather:Apply(state, force)
+    if type(state) ~= 'table' or type(state.weather) ~= 'string' then return false end
 
-    if forceSwap then
-        SetWeatherTypeNowPersist(serverWeather.weather)
+    local currentSignature = signature(state)
+    if not force and currentSignature == self.lastSignature then return true end
+
+    SetRainLevel(state.rainLevel == nil and -1.0 or state.rainLevel)
+
+    if force or (state.transition or 0) <= 0 then
+        SetWeatherTypeNowPersist(state.weather)
     else
-        SetWeatherTypeOvertimePersist(serverWeather.weather, 60.0)
+        SetWeatherTypeOvertimePersist(state.weather, state.transition)
     end
 
-    if serverWeather.windDirection then
-        SetWindDirection(math.rad(serverWeather.windDirection))
-    end
+    SetWind(state.windSpeed or 0.0)
+    SetWindDirection(math.rad(state.windDirection or 0.0))
+    DexWeatherSync.Snow:SetEnabled(state.hasSnow == true)
 
-    if serverWeather.windSpeed then
-        SetWind(serverWeather.windSpeed / 2)
-    end
+    self.lastSignature = currentSignature
+    return true
+end
 
-    if serverWeather.hasSnow then
-        setWeatherParticles()
-    end
+function Weather:Verify()
+    local state = self:GetEffectiveState()
+    if not state or not DexWeatherSync.syncEnabled or next(DexWeatherSync.overrides) then return end
 
-    if not serverWeather.hasSnow and hadSnow then
-        resetWeatherParticles()
+    local desiredHash = GetHashKey(state.weather)
+    local previousHash = GetPrevWeatherTypeHashName()
+    local nextHash = GetNextWeatherTypeHashName()
+
+    if desiredHash ~= previousHash and desiredHash ~= nextHash then
+        self:Apply(state, true)
     end
 end
 
-AddStateBagChangeHandler('weather', 'global', function(_, _, value)
-    if value then
-        serverWeather = value
+AddStateBagChangeHandler(Constants.state.weather, 'global', function(_, _, value)
+    Weather.globalState = value
+    if DexWeatherSync.Refresh then DexWeatherSync.Refresh(false) end
+end)
 
-        if playerState.syncWeather then
-            setWeather()
-        end
+AddStateBagChangeHandler(Constants.state.bucketWeather, 'global', function(_, _, value)
+    Weather.bucketStates = value or {}
+    if DexWeatherSync.Refresh then DexWeatherSync.Refresh(true) end
+end)
+
+AddStateBagChangeHandler(Constants.state.playerBucket, ('player:%s'):format(cache.serverId), function(_, _, value)
+    Weather.bucket = tonumber(value) or 0
+    if DexWeatherSync.Refresh then DexWeatherSync.Refresh(true) end
+end)
+
+CreateThread(function()
+    while true do
+        Wait(math.max(5000, SharedConfig.sync.watchdogInterval or 30000))
+        Weather:Verify()
     end
 end)
 
-AddStateBagChangeHandler('blackOut', 'global', function(_, _, value)
-    if type(value) == 'boolean' then
-        SetArtificialLightsState(value)
-    end
-
-    SetArtificialLightsStateAffectsVehicles(false)
-end)
-
-CreateThread(function ()
-    while not NetworkIsSessionStarted() do -- Possible fix for slow clients
-        Wait(100)
-    end
-    SetWind(0.1)
-    WaterOverrideSetStrength(0.5)
-
-    setWeather(true)
-
-    playerState.syncWeather = true
-    playerState.playerWeather = 'EXTRASUNNY'
-
-    -- set blackout to the same state as server has
-    if type(GlobalState.blackout) == 'boolean' then
-        SetArtificialLightsState(GlobalState.blackout)
-    end
-
-    SetArtificialLightsStateAffectsVehicles(false)
-end)
-
-AddStateBagChangeHandler('syncWeather', ('player:%s'):format(cache.serverId), function(_, _, value)
-    if not value then
-        SetTimeout(0, function()
-            resetWeatherParticles()
-            while not playerState.syncWeather do
-                local setWeather = playerState.playerWeather or 'EXTRASUNNY'
-                SetRainLevel(0.0)
-                SetWeatherTypePersist(setWeather)
-                SetWeatherTypeNow(setWeather)
-                SetWeatherTypeNowPersist(setWeather)
-                Wait(2500)
-            end
-        end)
-    else
-        setWeather(true)
-    end
-end)
+DexWeatherSync.Weather = Weather
